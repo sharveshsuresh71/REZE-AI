@@ -1,5 +1,5 @@
 {
-  "name": "reze-ai",
+  "name": "nova-assistant",
   "version": "1.2.0",
   "author": "Avetis Zakharyan",
   "license": "MIT",
@@ -37,7 +37,8 @@
     "test:export": "node scripts/qa/exports.mjs",
     "test:web": "node scripts/qa/browser-start.mjs",
     "test:workspace": "node scripts/qa/workspace.mjs",
-    "setup:cloth": "sh scripts/cloth-bake/setup.sh"
+    "setup:cloth": "sh scripts/cloth-bake/setup.sh",
+    "assistant": "node assistant/server.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
@@ -69,5 +70,6 @@
     "rollup": "4.70.2",
     "vite": "7.3.8",
     "ws": "8.23.2"
-  }
+  },
+  "description": "Nova: a personal 3D assistant with photo-to-3D avatar creation."
 }

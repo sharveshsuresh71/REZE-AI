@@ -213,3 +213,7 @@ leg-widths.json
 *.uasset
 *.fmr
 *.fmo
+
+# Personal assistant
+assistant/.env
+assistant/output/
