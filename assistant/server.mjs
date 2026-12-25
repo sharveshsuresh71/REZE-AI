@@ -1,4 +1,4 @@
-// Nova: personal 3D assistant server.
+// Reze: personal 3D assistant server.
 // - Serves the assistant page and the Three.js vendor files.
 // - POST /api/chat          -> Anthropic Messages API (needs ANTHROPIC_API_KEY)
 // - POST /api/photo-to-3d   -> photo to GLB via the local depth pipeline (no paid API)
@@ -16,15 +16,15 @@ import { randomUUID } from 'node:crypto';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 
-const PORT = Number(process.env.NOVA_PORT || 5900);
+const PORT = Number(process.env.REZE_PORT || 5900);
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || '';
-const MODEL = process.env.NOVA_MODEL || 'claude-haiku-5-5';
-const PYTHON = process.env.NOVA_PYTHON || 'python3';
-const DEPTH_MODEL = process.env.NOVA_DEPTH_MODEL || 'depth-anything/Depth-Anything-V2-Small-hf';
-const OUT_DIR = process.env.NOVA_OUTPUT || path.join(here, 'output');
+const MODEL = process.env.REZE_MODEL || 'claude-haiku-5-5';
+const PYTHON = process.env.REZE_PYTHON || 'python3';
+const DEPTH_MODEL = process.env.REZE_DEPTH_MODEL || 'depth-anything/Depth-Anything-V2-Small-hf';
+const OUT_DIR = process.env.REZE_OUTPUT || path.join(here, 'output');
 const MAX_BODY = 15 * 1024 * 1024; // 15 MB, enough for a phone photo
 
-const SYSTEM_PROMPT = `You are Nova, a personal assistant living inside a 3D avatar in the browser.
+const SYSTEM_PROMPT = `You are Reze, a personal assistant living inside a 3D avatar in the browser.
 Be concise, practical and friendly. Ask one clarifying question when a request is ambiguous.
 You do not have access to the user's accounts, files or calendar unless they paste the content.`;
 
@@ -111,6 +111,49 @@ function runPhotoTo3d(inputPath, outputPath) {
   });
 }
 
+// ---- Model library ------------------------------------------------------------
+// Every generated model is kept in OUT_DIR until you delete it. library.json
+// records the list and which model is the active avatar.
+
+const LIBRARY = path.join(OUT_DIR, 'library.json');
+
+async function loadLibrary() {
+  try {
+    return JSON.parse(await readFile(LIBRARY, 'utf8'));
+  } catch {
+    return { active: null, models: [] };
+  }
+}
+
+async function saveLibrary(lib) {
+  await mkdir(OUT_DIR, { recursive: true });
+  await writeFile(LIBRARY, JSON.stringify(lib, null, 2));
+}
+
+async function handleLibraryList(res) {
+  send(res, 200, await loadLibrary());
+}
+
+async function handleLibrarySelect(req, res) {
+  const { id } = await readJson(req);
+  const lib = await loadLibrary();
+  if (!lib.models.some((m) => m.id === id)) return send(res, 404, { error: 'No such model' });
+  lib.active = id;
+  await saveLibrary(lib);
+  send(res, 200, lib);
+}
+
+async function handleLibraryDelete(res, id) {
+  const lib = await loadLibrary();
+  const entry = lib.models.find((m) => m.id === id);
+  if (!entry) return send(res, 404, { error: 'No such model' });
+  lib.models = lib.models.filter((m) => m.id !== id);
+  if (lib.active === id) lib.active = lib.models.at(-1)?.id ?? null;
+  await unlink(path.join(OUT_DIR, entry.file)).catch(() => {});
+  await saveLibrary(lib);
+  send(res, 200, lib);
+}
+
 async function handlePhotoTo3d(req, res) {
   const body = await readJson(req);
   const match = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(body.image || '');
@@ -122,14 +165,20 @@ async function handlePhotoTo3d(req, res) {
   const id = randomUUID();
   const ext = match[1].split('/')[1].replace('jpeg', 'jpg');
   const inputPath = path.join(OUT_DIR, `${id}.${ext}`);
-  const name = `${id}.glb`;
+  const file = `${id}.glb`;
   await writeFile(inputPath, buffer);
   try {
-    await runPhotoTo3d(inputPath, path.join(OUT_DIR, name));
+    await runPhotoTo3d(inputPath, path.join(OUT_DIR, file));
   } finally {
     await unlink(inputPath).catch(() => {});
   }
-  send(res, 200, { model: `/api/models/${name}` });
+
+  const lib = await loadLibrary();
+  const name = (typeof body.name === 'string' && body.name.trim()) || `Model ${lib.models.length + 1}`;
+  lib.models.push({ id, name: name.slice(0, 60), file, createdAt: new Date().toISOString() });
+  lib.active = id; // a new model becomes the avatar; switch back any time
+  await saveLibrary(lib);
+  send(res, 200, lib);
 }
 
 // ---- Routing ----------------------------------------------------------------
@@ -141,6 +190,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && p === '/api/chat') return await handleChat(req, res);
     if (req.method === 'POST' && p === '/api/photo-to-3d') return await handlePhotoTo3d(req, res);
+    if (req.method === 'GET' && p === '/api/library') return await handleLibraryList(res);
+    if (req.method === 'POST' && p === '/api/library/select') return await handleLibrarySelect(req, res);
+    if (req.method === 'DELETE' && p.startsWith('/api/library/')) return await handleLibraryDelete(res, decodeURIComponent(p.slice('/api/library/'.length)));
 
     if (req.method === 'GET' && p.startsWith('/api/models/')) {
       const name = path.basename(p);
@@ -156,6 +208,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
       return serveFile(res, path.join(here, 'index.html'));
     }
+    if (req.method === 'GET' && (p === '/story' || p === '/story/')) {
+      return serveFile(res, path.join(here, 'story/reze.html'));
+    }
+    if (req.method === 'GET' && p.startsWith('/story/assets/')) {
+      return serveFile(res, path.join(here, 'assets', path.normalize(p.slice('/story/assets/'.length)).replace(/^(\.\.[/\\])+/, '')));
+    }
+    if (req.method === 'GET' && p.startsWith('/story/')) {
+      const rel = path.normalize(p.slice('/story/'.length)).replace(/^(\.\.[/\\])+/, '');
+      return serveFile(res, path.join(here, 'story', rel));
+    }
     if (req.method === 'GET' && p === '/app.js') {
       return serveFile(res, path.join(here, 'app.js'));
     }
@@ -166,6 +228,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Nova running at http://localhost:${PORT}`);
+  console.log(`Reze running at http://localhost:${PORT}`);
   console.log(`Chat: ${ANTHROPIC_KEY ? 'on' : 'off (set ANTHROPIC_API_KEY)'} · Photo to 3D: local (needs ${PYTHON} with torch and transformers)`);
 });

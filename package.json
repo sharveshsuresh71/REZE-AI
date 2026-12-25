@@ -1,5 +1,5 @@
 {
-  "name": "nova-assistant",
+  "name": "reze-ai",
   "version": "1.2.0",
   "author": "Avetis Zakharyan",
   "license": "MIT",
@@ -71,5 +71,5 @@
     "vite": "7.3.8",
     "ws": "8.23.2"
   },
-  "description": "Nova: a personal 3D assistant with photo-to-3D avatar creation."
+  "description": "Reze: a personal 3D assistant with photo-to-3D avatar creation."
 }

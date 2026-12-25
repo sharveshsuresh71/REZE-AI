@@ -1,11 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// ---- 3D avatar ---------------------------------------------------------------
-// A simple placeholder figure. Set AVATAR_URL to a .glb (for example a model
-// you made with Humanoit or the photo-to-3D tool) to replace it.
-const AVATAR_URL = localStorage.getItem('avatarUrl') || null;
-
+// ---- Stage ---------------------------------------------------------------------
 const stage = document.getElementById('stage');
 const status = document.getElementById('status');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -21,9 +17,6 @@ const key = new THREE.DirectionalLight(0xffffff, 1.5);
 key.position.set(2, 3, 4);
 scene.add(key);
 
-let avatar = placeholderAvatar();
-scene.add(avatar);
-
 function placeholderAvatar() {
   const group = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: 0x58a6ff, roughness: 0.5 });
@@ -35,15 +28,31 @@ function placeholderAvatar() {
   return group;
 }
 
-if (AVATAR_URL) {
-  new GLTFLoader().load(AVATAR_URL, (gltf) => {
+let avatar = placeholderAvatar();
+scene.add(avatar);
+const loader = new GLTFLoader();
+let loadToken = 0;
+
+// Swap the visible avatar for a model URL (or the placeholder for null).
+function showAvatar(url, label) {
+  const token = ++loadToken;
+  if (!url) {
+    scene.remove(avatar);
+    avatar = placeholderAvatar();
+    scene.add(avatar);
+    status.textContent = 'Placeholder avatar';
+    return;
+  }
+  status.textContent = `Loading ${label}…`;
+  loader.load(url, (gltf) => {
+    if (token !== loadToken) return; // a newer choice arrived first
     scene.remove(avatar);
     avatar = gltf.scene;
     scene.add(avatar);
-    status.textContent = 'Custom avatar loaded';
-  }, undefined, () => { status.textContent = 'Could not load avatar; using placeholder'; });
-} else {
-  status.textContent = 'Placeholder avatar (set localStorage.avatarUrl to a .glb)';
+    status.textContent = `Avatar: ${label}`;
+  }, undefined, () => {
+    if (token === loadToken) status.textContent = `Could not load ${label}`;
+  });
 }
 
 function resize() {
@@ -58,12 +67,92 @@ resize();
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const t = clock.getElapsedTime();
-  avatar.rotation.y = Math.sin(t * 0.6) * 0.25; // gentle idle sway
+  avatar.rotation.y = Math.sin(t * 0.6) * 0.25;
   avatar.position.y = Math.sin(t * 1.6) * 0.02;
   renderer.render(scene, camera);
 });
 
-// ---- Chat ---------------------------------------------------------------------
+// ---- Model library ----------------------------------------------------------------
+const modelSelect = document.getElementById('models');
+const useBtn = document.getElementById('use');
+const removeBtn = document.getElementById('remove');
+let library = { active: null, models: [] };
+
+function renderLibrary() {
+  modelSelect.innerHTML = '';
+  if (library.models.length === 0) {
+    const opt = document.createElement('option');
+    opt.textContent = 'No models yet';
+    opt.value = '';
+    modelSelect.append(opt);
+  }
+  for (const m of library.models) {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = (m.id === library.active ? '● ' : '') + m.name;
+    if (m.id === library.active) opt.selected = true;
+    modelSelect.append(opt);
+  }
+  const hasModels = library.models.length > 0;
+  useBtn.disabled = !hasModels;
+  removeBtn.disabled = !hasModels;
+}
+
+function activeModel() {
+  return library.models.find((m) => m.id === library.active) || null;
+}
+
+function applyActive() {
+  const m = activeModel();
+  if (m) showAvatar(`/api/models/${m.file}`, m.name);
+  else showAvatar(null);
+}
+
+async function loadLibrary() {
+  const res = await fetch('/api/library');
+  library = await res.json();
+  renderLibrary();
+  applyActive();
+}
+
+async function selectModel(id) {
+  const res = await fetch('/api/library/select', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  library = data;
+  renderLibrary();
+  applyActive();
+}
+
+useBtn.addEventListener('click', async () => {
+  const id = modelSelect.value;
+  if (!id) return;
+  try {
+    await selectModel(id);
+  } catch (err) {
+    addMessage('bot', `Could not switch: ${err.message}`);
+  }
+});
+
+modelSelect.addEventListener('change', () => useBtn.click());
+
+removeBtn.addEventListener('click', async () => {
+  const id = modelSelect.value;
+  const m = library.models.find((x) => x.id === id);
+  if (!m || !confirm(`Delete "${m.name}"? This removes the file.`)) return;
+  const res = await fetch(`/api/library/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (!res.ok) return addMessage('bot', `Could not delete: ${data.error}`);
+  library = data;
+  renderLibrary();
+  applyActive();
+});
+
+// ---- Chat ----------------------------------------------------------------------------
 const log = document.getElementById('log');
 const form = document.getElementById('chat');
 const input = document.getElementById('input');
@@ -104,7 +193,7 @@ form.addEventListener('submit', async (e) => {
   }
 });
 
-// ---- Photo to 3D ----------------------------------------------------------------
+// ---- Photo to 3D -------------------------------------------------------------------
 const convert = document.getElementById('convert');
 const photo = document.getElementById('photo');
 
@@ -124,21 +213,23 @@ convert.addEventListener('click', async () => {
   status.textContent = 'Converting photo to 3D… this can take a few minutes';
   try {
     const image = await readAsDataUrl(file);
+    const name = file.name.replace(/\.[^.]+$/, '');
     const res = await fetch('/api/photo-to-3d', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ image }),
+      body: JSON.stringify({ image, name }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
-    localStorage.setItem('avatarUrl', data.model);
-    status.textContent = 'Model ready. Reloading with it…';
-    addMessage('bot', 'Your 3D model is ready and is now the avatar.');
-    setTimeout(() => location.reload(), 800);
+    library = data;
+    renderLibrary();
+    applyActive();
+    addMessage('bot', `Added "${activeModel().name}" to your models and made it the avatar. Switch any time from the list.`);
   } catch (err) {
-    status.textContent = '';
     addMessage('bot', `Conversion failed: ${err.message}`);
   } finally {
     convert.disabled = false;
   }
 });
+
+loadLibrary();

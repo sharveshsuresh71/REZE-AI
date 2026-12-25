@@ -1,10 +1,10 @@
-# Nova
+# Reze
 
-A personal 3D assistant. Nova lives in a 3D avatar in your browser: chat with it, and turn a photo of yourself into the avatar.
+A personal 3D assistant. Reze lives in a 3D avatar in your browser: chat with it, and turn a photo of yourself into the avatar.
 
 Built by **Sharvesh Suresh** ([@sharveshsuresh71](https://github.com/sharveshsuresh71)).
 
-## What Nova does
+## What Reze does
 
 - **Chat:** answers through the Anthropic API (default model `claude-haiku-5-5`).
 - **Photo to 3D:** a photo goes through an open-source depth model and comes out as a textured 3D GLB model that becomes the avatar. It runs on your own computer, with no paid 3D service.
@@ -25,23 +25,25 @@ Open <http://localhost:5900>.
 
 - Chat needs `ANTHROPIC_API_KEY`.
 - Photo to 3D needs the Python packages above. The first run downloads the depth model (about 100 MB).
-- To test photo to 3D without the neural network, set `NOVA_DEPTH_MODEL=none`. It uses brightness as a rough depth, so the result is only a placeholder.
+- To test photo to 3D without the neural network, set `REZE_DEPTH_MODEL=none`. It uses brightness as a rough depth, so the result is only a placeholder.
 
 ## How photo to 3D works
 
 1. A depth model estimates how far each part of the photo is from the camera.
-2. Nova lifts the photo onto a grid whose height follows that depth.
+2. Reze lifts the photo onto a grid whose height follows that depth.
 3. The photo's colours become the model's texture, and the result is saved as a GLB.
 
 This makes a front-facing relief, not a full 360-degree body. It's the first step toward a full model. The code is in `assistant/photo3d/make_model.py`.
 
-## Using your own avatar
+## Your model library
 
-Converted models are saved to `assistant/output/` and used automatically. To load any `.glb`, run this in the browser console:
+Every model you make is kept until you delete it.
 
-```js
-localStorage.setItem('avatarUrl', '/api/models/your-file.glb'); location.reload();
-```
+- **Add:** upload a photo and choose **Convert photo to 3D**. The new model is added to the list and becomes the avatar.
+- **Switch:** pick a model in the list and press **Use as avatar**. Your choice is remembered between visits.
+- **Delete:** pick a model and press **Delete**. This removes its file from `assistant/output/`.
+
+The list is stored in `assistant/output/library.json`. To use any other `.glb`, copy it into `assistant/output/`, add an entry for it in `library.json` (`id`, `name`, `file`), and select it.
 
 ## Project layout
 
@@ -59,11 +61,11 @@ localStorage.setItem('avatarUrl', '/api/models/your-file.glb'); location.reload(
 ## Development
 
 ```sh
-npm run assistant   # run Nova
+npm run assistant   # run Reze
 npm run dev         # run the character editor
 npm test            # test suite
 ```
 
 ## License
 
-MIT. Nova was forked from an MIT-licensed project by Avetis Zakharyan. The original copyright notice is kept in [LICENSE](LICENSE), as the license requires. Third-party components have their own terms; see [LICENSES.md](LICENSES.md).
+MIT. Reze was forked from an MIT-licensed project by Avetis Zakharyan. The original copyright notice is kept in [LICENSE](LICENSE), as the license requires. Third-party components have their own terms; see [LICENSES.md](LICENSES.md).

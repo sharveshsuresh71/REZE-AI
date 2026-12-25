@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nova</title>
+  <title>Reze</title>
   <style>
     :root { color-scheme: dark; --bg:#0d1117; --panel:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; }
     * { box-sizing: border-box; }
@@ -23,6 +23,8 @@
     button:disabled { opacity:.5; cursor:wait; }
     .tools { padding:10px 14px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px; }
     .tools label { color:var(--muted); font-size:12px; }
+    select { padding:6px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; }
+    #remove { background:#da3633; color:#fff; }
     @media (max-width: 800px) { body { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; } aside { border-left:0; border-top:1px solid var(--line); } }
   </style>
 </head>
@@ -31,10 +33,16 @@
     <div id="status">Loading avatar…</div>
   </section>
   <aside>
-    <header>Nova</header>
+    <header>Reze <a href="/story/reze.html" style="float:right;color:var(--accent);font-weight:400;font-size:12px">Story view →</a></header>
     <div id="log"></div>
     <div class="tools">
-      <label>Photo → 3D model (optional)</label>
+      <label>Models</label>
+      <select id="models"></select>
+      <div style="display:flex;gap:6px">
+        <button id="use" type="button">Use as avatar</button>
+        <button id="remove" type="button">Delete</button>
+      </div>
+      <label>Add a model from a photo</label>
       <input id="photo" type="file" accept="image/png,image/jpeg,image/webp">
       <button id="convert" type="button">Convert photo to 3D</button>
     </div>
