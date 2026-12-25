@@ -1,6 +1,6 @@
 // Reze: personal 3D assistant server.
 // - Serves the assistant page and the Three.js vendor files.
-// - POST /api/chat          -> Anthropic Messages API (needs ANTHROPIC_API_KEY)
+// - POST /api/chat          -> Groq or Google Gemini (set REZE_PROVIDER and the matching key)
 // - POST /api/photo-to-3d   -> photo to GLB via the local depth pipeline (no paid API)
 // - GET  /api/models/:file  -> serves generated GLB files saved in assistant/output
 //
@@ -17,8 +17,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 
 const PORT = Number(process.env.REZE_PORT || 5900);
-const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || '';
-const MODEL = process.env.REZE_MODEL || 'claude-haiku-5-5';
+const PROVIDER = (process.env.REZE_PROVIDER || 'groq').toLowerCase(); // 'groq' or 'gemini'
+const GROQ_KEY = process.env.GROQ_API_KEY || '';
+const GROQ_MODEL = process.env.REZE_GROQ_MODEL || 'llama-3.3-70b-versatile';
+const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
+const GEMINI_MODEL = process.env.REZE_GEMINI_MODEL || 'gemini-2.0-flash';
+const chatKey = () => (PROVIDER === 'gemini' ? GEMINI_KEY : GROQ_KEY);
 const PYTHON = process.env.REZE_PYTHON || 'python3';
 const DEPTH_MODEL = process.env.REZE_DEPTH_MODEL || 'depth-anything/Depth-Anything-V2-Small-hf';
 const OUT_DIR = process.env.REZE_OUTPUT || path.join(here, 'output');
@@ -71,9 +75,44 @@ async function serveFile(res, filePath) {
 
 // ---- Chat -----------------------------------------------------------------
 
+async function callGroq(messages) {
+  const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${GROQ_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      max_tokens: 1024,
+      messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
+    }),
+  });
+  const data = await upstream.json();
+  if (!upstream.ok) throw new Error(data?.error?.message || 'Groq error');
+  return data.choices?.[0]?.message?.content || '';
+}
+
+async function callGemini(messages) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+  const upstream = await fetch(url, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': GEMINI_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: messages.map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+      })),
+      generationConfig: { maxOutputTokens: 1024 },
+    }),
+  });
+  const data = await upstream.json();
+  if (!upstream.ok) throw new Error(data?.error?.message || 'Gemini error');
+  return (data.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('');
+}
+
 async function handleChat(req, res) {
-  if (!ANTHROPIC_KEY) {
-    return send(res, 503, { error: 'Set ANTHROPIC_API_KEY in assistant/.env to enable chat.' });
+  if (!chatKey()) {
+    const name = PROVIDER === 'gemini' ? 'GEMINI_API_KEY' : 'GROQ_API_KEY';
+    return send(res, 503, { error: `Set ${name} in assistant/.env to enable chat.` });
   }
   const body = await readJson(req);
   const history = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
@@ -83,22 +122,12 @@ async function handleChat(req, res) {
   if (messages.length === 0 || messages.at(-1).role !== 'user') {
     return send(res, 400, { error: 'Send a user message.' });
   }
-
-  const upstream = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': ANTHROPIC_KEY,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ model: MODEL, max_tokens: 1024, system: SYSTEM_PROMPT, messages }),
-  });
-  const data = await upstream.json();
-  if (!upstream.ok) {
-    return send(res, 502, { error: data?.error?.message || 'Upstream error' });
+  try {
+    const reply = PROVIDER === 'gemini' ? await callGemini(messages) : await callGroq(messages);
+    send(res, 200, { reply });
+  } catch (err) {
+    send(res, 502, { error: err.message });
   }
-  const reply = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
-  send(res, 200, { reply });
 }
 
 // ---- Photo to 3D (own pipeline, see assistant/photo3d/make_model.py) -------
@@ -229,5 +258,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Reze running at http://localhost:${PORT}`);
-  console.log(`Chat: ${ANTHROPIC_KEY ? 'on' : 'off (set ANTHROPIC_API_KEY)'} · Photo to 3D: local (needs ${PYTHON} with torch and transformers)`);
+  console.log(`Chat (${PROVIDER}): ${chatKey() ? 'on' : 'off (set the API key in assistant/.env)'} · Photo to 3D: local (needs ${PYTHON} with torch and transformers)`);
 });

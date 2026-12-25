@@ -6,7 +6,7 @@ Built by **Sharvesh Suresh** ([@sharveshsuresh71](https://github.com/sharveshsur
 
 ## What Reze does
 
-- **Chat:** answers through the Anthropic API (default model `claude-haiku-5-5`).
+- **Chat:** answers through Groq or Google Gemini. Choose one with `REZE_PROVIDER`.
 - **Photo to 3D:** a photo goes through an open-source depth model and comes out as a textured 3D GLB model that becomes the avatar. It runs on your own computer, with no paid 3D service.
 - **Avatar:** a browser 3D scene that idles, and loads your own `.glb` model.
 
@@ -17,13 +17,13 @@ Requires **Node.js 22.12+** and **Python 3.10+**.
 ```sh
 npm ci
 pip install torch transformers trimesh pillow numpy   # only for photo to 3D
-cp assistant/.env.example assistant/.env              # add your Anthropic key
+cp assistant/.env.example assistant/.env              # add your Groq or Gemini key
 npm run assistant
 ```
 
 Open <http://localhost:5900>.
 
-- Chat needs `ANTHROPIC_API_KEY`.
+- Chat needs a key for your provider: `GROQ_API_KEY` (default) or `GEMINI_API_KEY` with `REZE_PROVIDER=gemini`.
 - Photo to 3D needs the Python packages above. The first run downloads the depth model (about 100 MB).
 - To test photo to 3D without the neural network, set `REZE_DEPTH_MODEL=none`. It uses brightness as a rough depth, so the result is only a placeholder.
 
@@ -56,7 +56,7 @@ The list is stored in `assistant/output/library.json`. To use any other `.glb`, 
 
 - Keys live in `assistant/.env`, which Git ignores.
 - Photos and models stay on your machine in `assistant/output/`, which Git ignores. Nothing is uploaded to a 3D service.
-- Only chat messages leave your machine, and only to the Anthropic API.
+- Only chat messages leave your machine, and only to the provider you chose (Groq or Google).
 
 ## Development
 
